@@ -1,0 +1,16 @@
+# Optional custom home screen entries.
+#
+# To enable:
+# 1) Rename this file to "home.txt"
+# 2) Keep it in "/Roms/"
+#
+# Format:
+# <path>[TAB<label>]
+#
+# Path examples:
+# /Roms/Mainline Games (GBA)
+# /Collections/Pokemon Mainline.txt
+#
+# Pokemon setup example:
+# /Roms/Mainline Games (GBA)	Mainline
+# /Roms/ROM Hacks (GBA)	ROM Hacks

@@ -437,6 +437,7 @@ static int restore_end = 0;
 
 ///////////////////////////////////////
 
+#define HOME_PATH ROMS_PATH "/home.txt"
 #define MAX_RECENTS 24 // a multiple of all menu rows
 static void saveRecents(void) {
 	FILE* file = fopen(RECENT_PATH, "w");
@@ -611,6 +612,74 @@ static int hasCollections(void) {
 	closedir(dh);
 	return has;
 }
+static int pathIsDir(char* path) {
+	DIR *dh = opendir(path);
+	if (!dh) return 0;
+	closedir(dh);
+	return 1;
+}
+static int getHomeEntryType(char* path) {
+	if (suffixMatch(".pak", path)) return ENTRY_PAK;
+	if (!exactMatch(path, COLLECTIONS_PATH) && prefixMatch(COLLECTIONS_PATH, path) && suffixMatch(".txt", path)) return ENTRY_DIR;
+	return pathIsDir(path) ? ENTRY_DIR : ENTRY_ROM;
+}
+static Array* getCustomRoot(void) {
+	if (!exists(HOME_PATH)) return NULL;
+
+	FILE* file = fopen(HOME_PATH, "r");
+	if (!file) return NULL;
+
+	Array* root = Array_new();
+	char line[MAX_PATH];
+	while (fgets(line,MAX_PATH,file)!=NULL) {
+		normalizeNewline(line);
+		trimTrailingNewlines(line);
+		if (line[0]=='\0') continue; // skip empty lines
+
+		char* path = line;
+		while (*path && isblank((unsigned char)*path)) path += 1;
+		if (path[0]=='\0' || path[0]=='#') continue; // skip comments
+
+		char* alias = NULL;
+		char* tmp = strchr(path,'\t');
+		if (tmp) {
+			tmp[0] = '\0';
+			alias = tmp+1;
+			while (*alias && isblank((unsigned char)*alias)) alias += 1;
+		}
+
+		int len = strlen(path);
+		while (len>0 && isblank((unsigned char)path[len-1])) {
+			path[len-1] = '\0';
+			len -= 1;
+		}
+		if (len==0) continue;
+
+		char full_path[MAX_PATH];
+		if (prefixMatch(SDCARD_PATH, path)) strcpy(full_path, path);
+		else if (path[0]=='/') sprintf(full_path, "%s%s", SDCARD_PATH, path);
+		else sprintf(full_path, "%s/%s", SDCARD_PATH, path);
+
+		if (!exists(full_path)) {
+			LOG_warn("missing home entry: %s\n", full_path);
+			continue;
+		}
+
+		Entry* entry = Entry_new(full_path, getHomeEntryType(full_path));
+		if (alias && alias[0]!='\0') {
+			free(entry->name);
+			entry->name = strdup(alias);
+		}
+		Array_push(root, entry);
+	}
+
+	fclose(file);
+	if (root->count==0) {
+		Array_free(root);
+		return NULL;
+	}
+	return root;
+}
 static int hasRoms(char* dir_name) {
 	int has = 0;
 	char emu_name[256];
@@ -637,6 +706,9 @@ static int hasRoms(char* dir_name) {
 	return has;
 }
 static Array* getRoot(void) {
+	Array* custom_root = getCustomRoot();
+	if (custom_root) return custom_root;
+
 	Array* root = Array_new();
 	
 	if (hasRecents()) Array_push(root, Entry_new(FAUX_RECENT_PATH, ENTRY_DIR));
@@ -1209,6 +1281,38 @@ static void Entry_open(Entry* self) {
 
 ///////////////////////////////////////
 
+static int getThumbPath(Entry* entry, char* thumb_path) {
+	char parent_path[MAX_PATH];
+	strcpy(parent_path, entry->path);
+
+	char* tmp = strrchr(parent_path, '/');
+	if (!tmp) return 0;
+	tmp[0] = '\0';
+
+	char file_name[256];
+	strcpy(file_name, tmp+1);
+
+	char base_name[256];
+	strcpy(base_name, file_name);
+	tmp = strrchr(base_name, '.');
+	if (tmp) tmp[0] = '\0';
+
+	char display_name[256];
+	getDisplayName(file_name, display_name);
+
+	char* names[] = { file_name, base_name, display_name, NULL };
+	char* exts[] = { ".png", ".jpg", ".jpeg", NULL };
+	for (int i=0; names[i]; i++) {
+		if (names[i][0]=='\0') continue;
+		for (int j=0; exts[j]; j++) {
+			sprintf(thumb_path, "%s/.res/%s%s", parent_path, names[i], exts[j]);
+			if (exists(thumb_path)) return 1;
+		}
+	}
+
+	return 0;
+}
+
 static void saveLast(char* path) {
 	// special case for recently played
 	if (exactMatch(top->path, FAUX_RECENT_PATH)) {
@@ -1489,32 +1593,26 @@ int main (int argc, char *argv[]) {
 			int ox;
 			int oy;
 			
-			// simple thumbnail support a thumbnail for a file or folder named NAME.EXT needs a corresponding /.res/NAME.EXT.png 
-			// that is no bigger than platform FIXED_HEIGHT x FIXED_HEIGHT
+			// thumbnail support:
+			// /.res/NAME.EXT.(png|jpg|jpeg)
+			// /.res/NAME.(png|jpg|jpeg)
+			// /.res/DISPLAY NAME.(png|jpg|jpeg)
+			// no bigger than platform FIXED_HEIGHT x FIXED_HEIGHT
 			int had_thumb = 0;
 			if (!show_version && total>0) {
 				Entry* entry = top->entries->items[top->selected];
-				char res_path[MAX_PATH];
-				
-				char res_root[MAX_PATH];
-				strcpy(res_root, entry->path);
-				
-				char tmp_path[MAX_PATH];
-				strcpy(tmp_path, entry->path);
-				char* res_name = strrchr(tmp_path, '/') + 1;
-
-				char* tmp = strrchr(res_root, '/');
-				tmp[0] = '\0';
-				
-				sprintf(res_path, "%s/.res/%s.png", res_root, res_name);
-				LOG_info("res_path: %s\n", res_path);
-				if (exists(res_path)) {
+				char thumb_path[MAX_PATH];
+				if (getThumbPath(entry, thumb_path)) {
 					had_thumb = 1;
-					SDL_Surface* thumb = IMG_Load(res_path);
-					ox = MAX(FIXED_WIDTH - FIXED_HEIGHT, (FIXED_WIDTH - thumb->w));
-					oy = (FIXED_HEIGHT - thumb->h) / 2;
-					SDL_BlitSurface(thumb, NULL, screen, &(SDL_Rect){ox,oy});
-					SDL_FreeSurface(thumb);
+					LOG_info("thumb_path: %s\n", thumb_path);
+					SDL_Surface* thumb = IMG_Load(thumb_path);
+					if (thumb) {
+						ox = MAX(FIXED_WIDTH - FIXED_HEIGHT, (FIXED_WIDTH - thumb->w));
+						oy = (FIXED_HEIGHT - thumb->h) / 2;
+						SDL_BlitSurface(thumb, NULL, screen, &(SDL_Rect){ox,oy});
+						SDL_FreeSurface(thumb);
+					}
+					else had_thumb = 0;
 				}
 			}
 			
@@ -1592,8 +1690,9 @@ int main (int argc, char *argv[]) {
 						Entry* entry = top->entries->items[i];
 						char* entry_name = entry->name;
 						char* entry_unique = entry->unique;
-						int available_width = (had_thumb && j!=selected_row ? ox : screen->w) - SCALE1(PADDING * 2);
-						if (i==top->start && !(had_thumb && j!=selected_row)) available_width -= ow; // 
+						int available_width = (had_thumb ? ox : screen->w) - SCALE1(PADDING * 2);
+						if (i==top->start && !had_thumb) available_width -= ow; // avoid overlapping top-right hardware group
+						if (available_width<SCALE1(BUTTON_PADDING*2+8)) available_width = SCALE1(BUTTON_PADDING*2+8);
 					
 						SDL_Color text_color = COLOR_WHITE;
 					

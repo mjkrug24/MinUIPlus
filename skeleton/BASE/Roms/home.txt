@@ -1,0 +1,2 @@
+/Roms/Mainline Games (GBA)	Mainline
+/Roms/ROM Hacks (GBA)	ROM Hacks

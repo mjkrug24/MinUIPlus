@@ -32,6 +32,38 @@ MinUI is a focused, custom launcher and libretro frontend for [a variety of retr
   multiple devices from different
   manufacturers
 
+## Optional custom home menu
+
+If `/Roms/home.txt` exists, MinUI will use it as the launcher root list (in order) instead of the default root sections.
+
+Each line uses:
+
+```
+<path>[TAB<label>]
+```
+
+Example:
+
+```
+/Roms/Mainline Games (GBA)	Mainline
+/Roms/ROM Hacks (GBA)	ROM Hacks
+```
+
+You can also point to collections:
+
+```
+/Collections/Pokemon Mainline.txt	Mainline
+/Collections/Pokemon ROM Hacks.txt	ROM Hacks
+```
+
+## Cover art
+
+When browsing lists, MinUI will show cover art for the selected item from the item's parent `/.res/` folder using any of these names:
+
+- `NAME.EXT.png`, `NAME.EXT.jpg`, `NAME.EXT.jpeg`
+- `NAME.png`, `NAME.jpg`, `NAME.jpeg`
+- `DISPLAY NAME.png`, `DISPLAY NAME.jpg`, `DISPLAY NAME.jpeg`
+
 You can [grab the latest version here](https://github.com/shauninman/MinUI/releases).
 
 > Devices with a physical power switch
